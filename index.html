@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>colorsplit 3d BETA – podział STL na kolory do druku 3D</title>
+  <meta name="description" content="Pomaluj model STL i podziel go na kolorowe części z kołkami i gniazdami do druku 3D. Działa w przeglądarce." />
+  <meta name="theme-color" content="#080d1a" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="colorsplit 3d BETA" />
+  <meta property="og:description" content="Pomaluj model STL i podziel go na kolorowe części z kołkami i gniazdami do druku 3D. Działa w przeglądarce." />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <style>
+    :root {
+      --bg: #060911;
+      --panel: rgba(12, 19, 36, 0.92);
+      --panel-solid: #0d1426;
+      --surface: #15203a;
+      --surface-2: #1d2c4f;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; width: 100%; height: 100dvh; overflow: hidden;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      user-select: none;
+    }
+    #app {
+      display: grid;
+      grid-template-rows: 50px 1fr auto;
+      height: 100dvh;
+      width: 100vw;
+    }
+
+    /* Górny pasek */
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 0 12px; background: #080d1a; border-bottom: 1px solid var(--border); z-index: 30;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 14.5px; letter-spacing: 0.2px; }
+    .badge-beta {
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.18); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.45);
+    }
+    .logo-mark {
+      width: 13px; height: 13px; border-radius: 4px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    button, select {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 9px; font-size: 12px; font-weight: 600; cursor: pointer;
+      padding: 6px 10px; transition: border-color 0.12s, background 0.12s, transform 0.08s;
+    }
+    button:active { transform: scale(0.97); }
+    button:hover, select:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #041826; border-color: var(--accent); font-weight: 700; }
+    button.success { background: var(--accent-2); color: #042111; border-color: var(--accent-2); font-weight: 700; }
+    button.warn { background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(245, 158, 11, 0.5); }
+    button.danger { background: rgba(239,68,68,0.16); color: #fecaca; border-color: rgba(239,68,68,0.45); }
+    button.active { background: rgba(56, 189, 248, 0.24); border-color: var(--accent); color: #fff; box-shadow: inset 0 0 0 1px var(--accent); }
+
+    /* Główny obszar */
+    #stage { position: relative; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
+    #viewport {
+      position: relative; flex: 1; min-width: 0; min-height: 0;
+      background: radial-gradient(circle at 50% 25%, #1c2d54 0%, #060911 80%);
+      touch-action: none;
+    }
+    #viewport.dragover::after {
+      content: attr(data-drop);
+      position: absolute; inset: 0; display: grid; place-items: center;
+      background: rgba(56, 189, 248, 0.2); border: 2px dashed var(--accent);
+      font-size: 20px; font-weight: 800; color: #fff; z-index: 40;
+    }
+
+    /* Lewy dock narzędzi (PC) */
+    #tool-dock {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; gap: 6px; padding: 7px;
+      background: var(--panel); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 14px; z-index: 20;
+    }
+    .tool-btn {
+      width: 44px; height: 44px; padding: 0; border-radius: 10px;
+      display: grid; place-items: center; position: relative;
+    }
+    .tool-btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .tool-btn[data-tip]:hover::after {
+      content: attr(data-tip);
+      position: absolute; left: 52px; top: 50%; transform: translateY(-50%);
+      white-space: nowrap; background: #04070f; color: #fff; border: 1px solid var(--border);
+      padding: 4px 8px; border-radius: 7px; font-size: 11px; pointer-events: none;
+    }
+    .dock-sep { height: 1px; background: var(--border); margin: 2px 4px; }
+
+    /* Pływający HUD u góry sceny */
+    .hud-top {
+      position: absolute; top: 10px; left: 70px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      pointer-events: none; z-index: 15;
+    }
+    .hud-pill {
+      pointer-events: auto; display: flex; align-items: center; gap: 8px;
+      background: rgba(7, 11, 20, 0.85); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); padding: 5px 11px; border-radius: 999px;
+      font-size: 11.5px; color: var(--text); white-space: nowrap;
+    }
+    .hud-mini-slider { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+    .hud-mini-slider input { width: 74px; accent-color: var(--accent); cursor: pointer; }
+
+    /* Prawy panel inspektora (PC) */
+    #inspector {
+      width: 332px; flex-shrink: 0; background: var(--panel-solid);
+      border-left: 1px solid var(--border); display: flex; flex-direction: column;
+      min-height: 0; z-index: 20;
+    }
+    .insp-tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .insp-tab {
+      border: none; border-radius: 0; background: transparent; color: var(--muted);
+      padding: 11px 6px; border-bottom: 2px solid transparent; font-size: 12px;
+    }
+    .insp-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(56,189,248,0.08); }
+    .insp-body {
+      flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .insp-pane { display: none; flex-direction: column; gap: 10px; }
+    .insp-pane.active { display: flex; }
+
+    .sec { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 700; }
+    .row { display: flex; gap: 7px; align-items: center; }
+    .row > * { flex: 1; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .card {
+      background: rgba(7, 11, 20, 0.7); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px; font-size: 11.5px; color: var(--muted); line-height: 1.45;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    label.inline { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    input[type="number"] {
+      width: 100%; background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; padding: 6px 8px; font-size: 12px;
+    }
+    input[type="color"] { width: 36px; height: 32px; border: none; background: transparent; padding: 0; cursor: pointer; }
+
+    .dropzone {
+      border: 2px dashed rgba(56, 189, 248, 0.45); border-radius: var(--radius);
+      padding: 14px 10px; text-align: center; cursor: pointer;
+      background: rgba(56, 189, 248, 0.06); font-size: 12.5px; font-weight: 600;
+    }
+    .dropzone:hover { background: rgba(56, 189, 248, 0.12); border-color: var(--accent); }
+
+    /* Dolny pasek */
+    #bottom-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; background: #080d1a; border-top: 1px solid var(--border); z-index: 30;
+    }
+    .palette-strip { display: flex; align-items: center; gap: 7px; overflow-x: auto; padding: 2px 0; }
+    .sw {
+      width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px;
+      border: 2px solid rgba(255,255,255,0.18); padding: 0;
+    }
+    .sw.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); transform: scale(1.08); }
+    .mobile-tools { display: none; align-items: center; gap: 5px; }
+
+    .part-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 7px 9px; border-radius: 9px; background: rgba(7,11,20,0.72);
+      border: 1px solid var(--border); font-size: 11.5px;
+    }
+    .part-actions { display: flex; gap: 4px; }
+    .part-actions button { padding: 4px 7px; font-size: 11px; }
+    .dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; margin-right: 7px; vertical-align: middle; }
+
+    #err {
+      display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 50;
+      background: rgba(127, 29, 29, 0.96); border: 1px solid var(--danger);
+      color: #fee2e2; padding: 9px 12px; border-radius: 10px; font-size: 12px;
+    }
+
+
+
+    #app { grid-template-rows: 50px minmax(0, 1fr) auto; }
+    canvas { display: block; width: 100%; height: 100%; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .ok { color: #86efac; } .warn { color: #fde68a; } .error { color: #fca5a5; }
+    #report { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; line-height: 1.4; }
+    #err { cursor: pointer; }
+    #app { grid-template-columns: minmax(0, 1fr); width: 100%; }
+    .palette-strip { min-width: 0; }
+    @media (max-width: 760px) {
+      .brand span:nth-child(2), .badge-beta { display: none; }
+      header { padding: 0 8px; }
+      .top-actions { flex-wrap: nowrap; gap: 4px; }
+      .top-actions button, .top-actions select { padding: 6px 6px; font-size: 11px; white-space: nowrap; }
+      #bottom-bar { flex-wrap: wrap; row-gap: 6px; }
+      .palette-strip { flex: 1 1 100%; }
+      .hud-top .hud-pill:last-child { flex-wrap: wrap; border-radius: 12px; white-space: normal; }
+      #stage { flex-direction: column; }
+      #inspector { width: 100%; height: 40%; border-left: none; border-top: 1px solid var(--border); }
+      .hud-top #hud-status { display: none; }
+      #tool-dock { top: 8px; transform: none; gap: 3px; padding: 4px; flex-wrap: wrap; max-height: calc(100% - 16px); }
+      .tool-btn { width: 34px; height: 34px; }
+      .hud-top { left: 100px; }
+    }
+
+    #bottom-bar { justify-content: flex-start; }
+    .palette-strip { flex: 0 1 auto !important; min-width: 0; }
+    summary { cursor: pointer; font-weight: 700; }
+    #err { gap: 10px; align-items: flex-start; cursor: default; max-height: 45%; overflow: auto; }
+    #err details { flex: 1; } #err-body { margin-top: 6px; line-height: 1.4; }
+    #err-close { padding: 0 8px; font-size: 16px; background: transparent; }
+    #report { margin-top: 8px; } #report-box[hidden] { display: none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+<noscript>Ta strona wymaga JavaScript. / This page requires JavaScript.</noscript>
+<div id="app">
+  <header>
+    <div class="brand">
+      <span class="logo-mark"></span>
+      <span>colorsplit 3d</span>
+      <span class="badge-beta">BETA</span>
+    </div>
+    <div class="top-actions">
+      <select id="lang" aria-label="Language"></select>
+
+      <button id="btn-wire" type="button">Siatka</button>
+      <button id="btn-cam" type="button">Kamera</button>
+
+    </div>
+  </header>
+
+  <div id="stage">
+    <div id="viewport">
+      <!-- Lewy dock narzędzi (PC) -->
+      <div id="tool-dock" aria-label="Narzędzia 3D">
+        <button class="tool-btn" data-tool="orbit" data-tip="Ruch / Obrót kamery (R)" type="button" title="Ruch kamery">
+          <svg viewBox="0 0 24 24"><path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><path d="M2 12h20"/><path d="M12 2v20"/></svg>
+        </button>
+        <button class="tool-btn active" data-tool="brush" data-tip="Pędzel (B)" type="button" title="Pędzel">
+          <svg viewBox="0 0 24 24"><path d="M18 2l4 4-11 11H7v-4L18 2z"/><path d="M5 20h14"/></svg>
+        </button>
+        <button class="tool-btn" data-tool="bucket" data-tip="Mądre wiaderko (G)" type="button" title="Wiaderko">
+          <svg viewBox="0 0 24 24"><path d="M19 11l-8-8-6 6 8 8 6-6z"/><path d="M5 21c0-2 2-4 2-4s2 2 2 4a2 2 0 0 1-4 0z"/></svg>
+        </button>
+        <button class="tool-btn" data-tool="eyedrop" data-tip="Pipetka (I)" type="button" title="Pipetka">
+          <svg viewBox="0 0 24 24"><path d="M2 22l5-1 12-12-4-4L3 17l-1 5z"/><path d="M14 6l4 4"/></svg>
+        </button>
+        <button class="tool-btn" id="btn-paint-all" type="button"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 12l9-9M3 20L20 3M11 21l10-10"/></svg></button>
+        <button class="tool-btn" data-tool="eraser" data-tip="Gumka (E)" type="button" title="Gumka">
+          <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8l9.9-9.9a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 20"/></svg>
+        </button>
+        <div class="dock-sep"></div>
+        <button class="tool-btn" id="btn-mirror" data-tip="Symetria X (Lustro)" type="button" title="Symetria X">
+          <svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7l-4 5 4 5"/><path d="M16 7l4 5-4 5"/></svg>
+        </button>
+        <button class="tool-btn" id="btn-undo" data-tip="Cofnij (Ctrl+Z)" type="button" title="Cofnij">
+          <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button class="tool-btn" id="btn-redo" data-tip="Ponów (Ctrl+Y)" type="button" title="Ponów">
+          <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        </button>
+      </div>
+
+      <div class="hud-top">
+        <div class="hud-pill" id="hud-status">Pędzel • Symetria WYŁ • PPM/Space = Ruch</div>
+        <div class="hud-pill">
+          <div class="hud-mini-slider">
+            <span id="l-size"></span>
+            <input type="range" id="hud-radius" min="0.2" max="22" step="0.1" value="3" />
+            <strong id="hud-radius-val">3.0</strong>
+          </div>
+          <div class="hud-mini-slider">
+            <span id="l-angle"></span>
+            <input type="range" id="hud-tol" min="5" max="90" step="5" value="30" />
+            <strong id="hud-tol-val">30</strong>°
+          </div>
+        </div>
+      </div>
+
+      <div id="err" role="alert"><details id="err-details"><summary id="err-title"></summary><div id="err-body"></div></details><button id="err-close" type="button">×</button></div>
+    </div>
+
+    <!-- Prawy panel (PC) -->
+    <aside id="inspector">
+      <div class="insp-tabs" style="grid-template-columns: repeat(2, 1fr);">
+        <button class="insp-tab active" data-tab="import" type="button">Import</button>
+        <button class="insp-tab" data-tab="split" type="button">Dziel</button>
+      </div>
+      <div class="insp-body">
+  <div class="insp-pane active" data-pane="import">
+    <input type="file" id="file-stl" accept=".stl" hidden />
+    <div class="dropzone" id="dropzone">Upuść plik STL lub kliknij</div>
+    <button class="primary" id="btn-import" type="button">Wybierz STL z dysku</button>
+    <div class="sec" id="privacy" style="text-transform:none;letter-spacing:0;font-weight:500;"></div>
+    <div class="card" id="import-log">Brak wczytanego pliku STL.</div>
+  </div>
+
+
+
+  <div class="insp-pane" data-pane="split">
+    <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+      <label>
+        <span><span id="l-tol"></span>: <strong id="offset-val">0.20</strong></span>
+        <input type="range" id="offset" min="0" max="0.8" step="0.05" value="0.20" />
+      </label>
+      <label>
+        <span><span id="l-depth"></span>: <strong id="depth-val">2.0</strong></span>
+        <input type="range" id="depth" min="0.6" max="6" step="0.2" value="2" />
+      </label>
+      <div id="csg-status" style="font-size:11px;color:#38bdf8;">Silnik CSG: inicjalizacja...</div>
+    </div>
+    <button class="primary" id="btn-split" type="button" style="padding:10px;font-size:13px;">Dziel</button>
+    <div class="row">
+      <button id="btn-show-all" type="button">Pokaż wszystko</button>
+      <button id="btn-download-all" class="success" type="button">Pobierz ZIP</button>
+    </div>
+    <button id="btn-paint-view" type="button">Wróć do malowania</button>
+    <details class="card" id="report-box" hidden><summary id="report-title"></summary><div id="report" aria-live="polite"></div></details>
+    <div class="sec" id="l-parts"></div>
+    <div id="parts-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </div>
+</div>
+    </aside>
+  </div>
+
+  <!-- Dolny pasek -->
+  <div id="bottom-bar">
+
+
+    <div class="palette-strip" id="palette-strip"></div>
+
+    <div class="row" style="flex:0 0 auto;">
+      <input type="color" id="color-picker" value="#ef4444" title="Wybierz kolor" />
+      <button class="primary" id="btn-add-color" type="button" style="flex:0 0 auto;">+</button>
+    </div>
+  </div>
+
+
+</div>
+
+
+
+<script>
+  function bootFail() {
+    if (window.__appStarted) return;
+    var e = document.getElementById('err');
+    e.style.display = 'block';
+    e.textContent = 'Nie udało się wczytać Three.js z CDN. Sprawdź internet i odśwież. / Could not load Three.js from the CDN. Check your connection and reload.';
+  }
+  setTimeout(bootFail, 15000);
+</script>
+<script id="core">
+/* RDZEŃ: czysta geometria, bez DOM i Three.js. Wszystkie współrzędne w układzie pliku STL. */
+const CS = (() => {
+  'use strict';
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const len = a => Math.hypot(a[0], a[1], a[2]);
+  const norm = a => { const l = len(a); return l > 1e-20 ? mul(a, 1 / l) : [0, 0, 0]; };
+  const vert = (P, i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+
+  const err = (key, ...p) => Object.assign(new Error(key), { key, p });
+
+  /* ---------- STL ---------- */
+  function parseSTL(buf) {
+    if (buf.byteLength < 15) throw err('eShort');
+    const dv = new DataView(buf);
+    const n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+    const head = new TextDecoder().decode(buf.slice(0, Math.min(1024, buf.byteLength)));
+    const looksAscii = /^\s*solid\b/.test(head) && /\b(facet|endsolid)\b/.test(head);
+    const exact = n > 0 && 84 + n * 50 === buf.byteLength;
+    let out;
+    if (exact || (!looksAscii && n > 0 && 84 + n * 50 <= buf.byteLength)) {
+      out = new Float64Array(n * 9);
+      for (let i = 0, o = 84, k = 0; i < n; i++, o += 50)
+        for (let j = 0; j < 9; j++) out[k++] = dv.getFloat32(o + 12 + j * 4, true);
+    } else {
+      const txt = new TextDecoder().decode(buf);
+      const re = /\bvertex\s+(\S+)\s+(\S+)\s+(\S+)/gi;
+      const a = []; let m;
+      while ((m = re.exec(txt))) a.push(Number(m[1]), Number(m[2]), Number(m[3]));
+      if (a.length % 9) throw err('eAscii');
+      out = Float64Array.from(a);
+    }
+    if (!out.length) throw err('eNoTris');
+    if (!out.every(Number.isFinite)) throw err('eNaN');
+    return out;
+  }
+
+  /* Łączy identyczne wierzchołki; odrzuca trójkąty o powtórzonych indeksach. */
+  function weld(soup, eps) {
+    const map = new Map(), positions = [], indices = [];
+    const id = i => {
+      const x = soup[i], y = soup[i + 1], z = soup[i + 2];
+      const key = eps > 0 ? `${Math.round(x / eps)},${Math.round(y / eps)},${Math.round(z / eps)}` : `${x},${y},${z}`;
+      let v = map.get(key);
+      if (v === undefined) { v = positions.length / 3; map.set(key, v); positions.push(x, y, z); }
+      return v;
+    };
+    let dropped = 0;
+    for (let i = 0; i < soup.length; i += 9) {
+      const a = id(i), b = id(i + 3), c = id(i + 6);
+      if (a === b || b === c || a === c) { dropped++; continue; }
+      indices.push(a, b, c);
+    }
+    return { positions, indices, dropped };
+  }
+
+  function signedVolume(P, I) {
+    if (!I.length) return 0;
+    const o = vert(P, I[0]);
+    let v = 0;
+    for (let i = 0; i < I.length; i += 3)
+      v += dot(sub(vert(P, I[i]), o), cross(sub(vert(P, I[i + 1]), o), sub(vert(P, I[i + 2]), o)));
+    return v / 6;
+  }
+
+  function edgeReport(I) {
+    const edges = new Map();
+    for (let i = 0; i < I.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = I[i + k], b = I[i + (k + 1) % 3];
+        const key = a < b ? a + '_' + b : b + '_' + a;
+        const e = edges.get(key) || [0, 0];
+        e[a < b ? 0 : 1]++;
+        edges.set(key, e);
+      }
+    }
+    let open = 0, winding = 0, multi = 0;
+    for (const [f, r] of edges.values()) {
+      if (f !== r) { if (f + r === 2) winding++; else open++; }
+      else if (f > 1) multi++;
+    }
+    return { open, winding, multi };
+  }
+
+  function prepareModel(soup) {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < soup.length; i++) { const k = i % 3; if (soup[i] < min[k]) min[k] = soup[i]; if (soup[i] > max[k]) max[k] = soup[i]; }
+    const size = sub(max, min);
+    const w = weld(soup, Math.max(...size, 1) * 1e-6);
+    const rep = edgeReport(w.indices);
+    const closed = !rep.open && !rep.winding && !rep.multi && w.indices.length >= 12;
+    let volume = signedVolume(w.positions, w.indices), flipped = false;
+    if (closed && volume < 0) {
+      for (let i = 0; i < w.indices.length; i += 3) { const t = w.indices[i + 1]; w.indices[i + 1] = w.indices[i + 2]; w.indices[i + 2] = t; }
+      volume = -volume; flipped = true;
+    }
+    return { positions: w.positions, indices: w.indices, min, max, size, closed, report: rep, volume, flipped, dropped: w.dropped };
+  }
+
+  /* ---------- Czyszczenie i zapis STL ---------- */
+  /* Usuwa trójkąty o zerowym polu przez przełączenie krawędzi, bez tworzenia dziur. */
+  function fixSlivers(P, I) {
+    const tris = [];
+    for (let i = 0; i < I.length; i += 3) tris.push([I[i], I[i + 1], I[i + 2]]);
+    const flat = t => {
+      const a = vert(P, t[0]), b = vert(P, t[1]), c = vert(P, t[2]);
+      const n = cross(sub(b, a), sub(c, a));
+      return !(Math.fround(len(n)) > 1e-10);
+    };
+    for (let pass = 0; pass < 8; pass++) {
+      const owner = new Map();
+      tris.forEach((t, f) => { if (t) for (let k = 0; k < 3; k++) owner.set(t[k] + '_' + t[(k + 1) % 3], f); });
+      const used = new Set();
+      let changed = 0;
+      for (let f = 0; f < tris.length; f++) {
+        const t = tris[f];
+        if (!t || used.has(f) || !flat(t)) continue;
+        // b = wierzchołek leżący naprzeciw najdłuższej krawędzi (c -> a)
+        let best = 0, bl = -1;
+        for (let k = 0; k < 3; k++) { const l = len(sub(vert(P, t[k]), vert(P, t[(k + 1) % 3]))); if (l > bl) { bl = l; best = k; } }
+        const c = t[best], a = t[(best + 1) % 3], b = t[(best + 2) % 3];
+        const g = owner.get(a + '_' + c);
+        if (g === undefined || g === f || used.has(g) || !tris[g]) continue;
+        const d = tris[g].find(v => v !== a && v !== c);
+        if (d === undefined || d === b) continue;
+        tris[f] = [a, b, d]; tris[g] = [b, c, d];
+        used.add(f); used.add(g); changed++;
+      }
+      if (!changed) break;
+    }
+    const out = [];
+    for (const t of tris) if (t) out.push(t[0], t[1], t[2]);
+    return out;
+  }
+
+  function validateMesh(P, I) {
+    const errors = [], warnings = [];
+    if (I.length < 12) errors.push(['vFew']);
+    if (!P.every(Number.isFinite)) errors.push(['eNaN']);
+    let zero = 0;
+    for (let i = 0; i < I.length; i += 3) {
+      const a = vert(P, I[i]);
+      if (!(Math.fround(len(cross(sub(vert(P, I[i + 1]), a), sub(vert(P, I[i + 2]), a)))) > 1e-10)) zero++;
+    }
+    if (zero) errors.push(['vZero', zero]);
+    const rep = edgeReport(I);
+    if (rep.open) errors.push(['vOpen', rep.open]);
+    if (rep.winding) errors.push(['vWinding', rep.winding]);
+    if (rep.multi) warnings.push(['vMulti', rep.multi]);
+    const volume = signedVolume(P, I);
+    if (!(volume > 0)) errors.push(['vVolume']);
+    return { ok: !errors.length, errors, warnings, volume, triangles: I.length / 3 };
+  }
+
+  /* Przygotowuje bryłę do zapisu: osadza na Z=0, zaokrągla do float32, czyści, waliduje. */
+  /* z0: wspólne przesunięcie w Z dla wszystkich części, żeby zachowały wzajemne położenie. */
+  function buildSTL(positions, indices, z0) {
+    let minZ = z0;
+    if (minZ === undefined) {
+      minZ = Infinity;
+      for (let i = 2; i < positions.length; i += 3) if (positions[i] < minZ) minZ = positions[i];
+    }
+    const soup = new Float64Array(indices.length * 3);
+    for (let i = 0; i < indices.length; i++) {
+      const v = indices[i] * 3;
+      soup[i * 3] = Math.fround(positions[v]);
+      soup[i * 3 + 1] = Math.fround(positions[v + 1]);
+      soup[i * 3 + 2] = Math.fround(positions[v + 2] - minZ);
+    }
+    const w = weld(soup, 0);
+    const I = fixSlivers(w.positions, w.indices);
+    const check = validateMesh(w.positions, I);
+    const n = I.length / 3;
+    const buf = new ArrayBuffer(84 + n * 50), dv = new DataView(buf);
+    dv.setUint32(80, n, true);
+    for (let t = 0, o = 84; t < n; t++, o += 50) {
+      const a = vert(w.positions, I[t * 3]), b = vert(w.positions, I[t * 3 + 1]), c = vert(w.positions, I[t * 3 + 2]);
+      [...norm(cross(sub(b, a), sub(c, a))), ...a, ...b, ...c].forEach((x, j) => dv.setFloat32(o + j * 4, x, true));
+    }
+    const size = [0, 1, 2].map(k => {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = k; i < w.positions.length; i += 3) { lo = Math.min(lo, w.positions[i]); hi = Math.max(hi, w.positions[i]); }
+      return hi - lo;
+    });
+    let area = 0;
+    for (let i = 0; i < I.length; i += 3) {
+      const a = vert(w.positions, I[i]);
+      area += len(cross(sub(vert(w.positions, I[i + 1]), a), sub(vert(w.positions, I[i + 2]), a))) / 2;
+    }
+    const thickness = area > 0 ? 2 * check.volume / area : 0;
+    return { buffer: buf, check, size, thickness };
+  }
+
+  /* ---------- ZIP (bez kompresji) ---------- */
+  const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0, csize = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), data = new Uint8Array(f.data), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x800, true); h.setUint16(12, 0x21, true);
+      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x800, true); c.setUint16(14, 0x21, true);
+      c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+      c.setUint32(42, offset, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      central.push(new Uint8Array(c.buffer), name);
+      offset += 30 + name.length + data.length;
+      csize += 46 + name.length;
+    }
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, csize, true); e.setUint32(16, offset, true);
+    const all = [...parts, ...central, new Uint8Array(e.buffer)];
+    const out = new Uint8Array(all.reduce((s, a) => s + a.length, 0));
+    let p = 0;
+    for (const a of all) { out.set(a, p); p += a.length; }
+    return out;
+  }
+
+  /* ---------- Topologia i malowanie ---------- */
+  function faceData(model) {
+    const P = model.positions, I = model.indices, n = I.length / 3;
+    const normals = [], centers = [], adj = Array.from({ length: n }, () => []);
+    const edge = new Map();
+    for (let f = 0; f < n; f++) {
+      const a = vert(P, I[f * 3]), b = vert(P, I[f * 3 + 1]), c = vert(P, I[f * 3 + 2]);
+      normals.push(norm(cross(sub(b, a), sub(c, a))));
+      centers.push(mul(add(add(a, b), c), 1 / 3));
+      for (let k = 0; k < 3; k++) {
+        const u = I[f * 3 + k], v = I[f * 3 + (k + 1) % 3];
+        const key = u < v ? u + '_' + v : v + '_' + u;
+        const g = edge.get(key);
+        if (g === undefined) edge.set(key, f); else { adj[f].push(g); adj[g].push(f); }
+      }
+    }
+    return { normals, centers, adj };
+  }
+
+  /* Rozlewa się przez krawędzie, dopóki kąt między sąsiednimi ścianami <= maxDeg. */
+  function floodFill(fd, start, maxDeg) {
+    const limit = Math.cos(maxDeg * Math.PI / 180) - 1e-6;
+    const seen = new Set([start]), queue = [start];
+    for (let h = 0; h < queue.length; h++) {
+      const f = queue[h];
+      for (const g of fd.adj[f]) {
+        if (seen.has(g) || dot(fd.normals[f], fd.normals[g]) < limit) continue;
+        seen.add(g); queue.push(g);
+      }
+    }
+    return queue;
+  }
+
+  const liftOf = r => Math.min(1, r * 0.5 + 0.1);
+  const mirrorDab = (d, cx) => ({ ...d, c: [2 * cx - d.c[0], d.c[1], d.c[2]], n: [-d.n[0], d.n[1], d.n[2]], mirror: false });
+
+  function inDab(d, p, depth) {
+    const q = sub(p, d.c), h = dot(q, d.n);
+    return h >= -depth && h <= liftOf(d.r) && len(sub(q, mul(d.n, h))) <= d.r;
+  }
+
+  /* Kolor punktu po odtworzeniu wszystkich operacji (to samo co shader). null = baza. */
+  function colorAt(ops, p, tri, depth, cx) {
+    let color = null;
+    for (const op of ops) {
+      if (op.type === 'all') color = null;
+      else if (op.type === 'fill') { if (op.tris.includes(tri)) color = op.color; }
+      else if (inDab(op, p, depth) || (op.mirror && inDab(mirrorDab(op, cx), p, depth))) color = op.color;
+    }
+    return color;
+  }
+
+  /* ---------- Bryły narzędziowe ---------- */
+  function cylinder(c, axis, r, h0, h1, seg = 24) {
+    const a = norm(axis);
+    const u = norm(cross(a, Math.abs(a[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), v = cross(a, u);
+    const P = [], I = [];
+    for (const h of [h0, h1])
+      for (let j = 0; j < seg; j++) {
+        const t = j / seg * Math.PI * 2;
+        P.push(...add(add(c, mul(a, h)), add(mul(u, Math.cos(t) * r), mul(v, Math.sin(t) * r))));
+      }
+    P.push(...add(c, mul(a, h0)), ...add(c, mul(a, h1)));
+    const c0 = seg * 2, c1 = seg * 2 + 1;
+    for (let j = 0; j < seg; j++) {
+      const k = (j + 1) % seg;
+      I.push(c0, k, j, j, k, seg + k, j, seg + k, seg + j, c1, seg + j, seg + k);
+    }
+    return { positions: P, indices: I };
+  }
+
+  /* Zamknięta „wkładka” z wybranych trójkątów: w górę o lift, w głąb o depth, boki poszerzone o grow. */
+  function patchVolume(model, fd, tris, depth, lift, grow) {
+    const P = model.positions, I = model.indices;
+    const inPatch = new Set(tris);
+    const directed = new Map();
+    for (const f of inPatch) for (let k = 0; k < 3; k++) directed.set(I[f * 3 + k] + '_' + I[f * 3 + (k + 1) % 3], f);
+    // osobna kopia wierzchołka dla każdego wachlarza ścian (obsługa styków „na rogu”)
+    const parent = new Map();
+    const find = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    for (const f of inPatch) for (let k = 0; k < 3; k++) { const key = f + ':' + I[f * 3 + k]; parent.set(key, key); }
+    for (const [key, f] of directed) {
+      const [a, b] = key.split('_'), g = directed.get(b + '_' + a);
+      if (g === undefined) continue;
+      for (const v of [a, b]) parent.set(find(f + ':' + v), find(g + ':' + v));
+    }
+    const ids = new Map(), verts = [];
+    const idOf = (f, v) => {
+      const root = find(f + ':' + v);
+      let i = ids.get(root);
+      if (i === undefined) { i = verts.length; ids.set(root, i); verts.push({ p: vert(P, v), n: [0, 0, 0], side: [0, 0, 0] }); }
+      return i;
+    };
+    const faces = [], border = [];
+    for (const f of inPatch) {
+      const t = [idOf(f, I[f * 3]), idOf(f, I[f * 3 + 1]), idOf(f, I[f * 3 + 2])];
+      faces.push(t);
+      for (let k = 0; k < 3; k++) {
+        verts[t[k]].n = add(verts[t[k]].n, fd.normals[f]);
+        const a = I[f * 3 + k], b = I[f * 3 + (k + 1) % 3];
+        if (directed.has(b + '_' + a)) continue;
+        const s = t[k], e = t[(k + 1) % 3];
+        border.push([s, e]);
+        const out = norm(cross(sub(vert(P, b), vert(P, a)), fd.normals[f]));
+        verts[s].side = add(verts[s].side, out);
+        verts[e].side = add(verts[e].side, out);
+      }
+    }
+    const N = verts.length, positions = new Array(N * 6), indices = [];
+    verts.forEach((v, i) => {
+      const n = norm(v.n), base = add(v.p, mul(norm(v.side), grow));
+      const top = add(base, mul(n, lift)), bot = sub(base, mul(n, depth));
+      for (let k = 0; k < 3; k++) { positions[i * 3 + k] = top[k]; positions[(N + i) * 3 + k] = bot[k]; }
+    });
+    for (const [a, b, c] of faces) indices.push(a, b, c, N + a, N + c, N + b);
+    for (const [s, e] of border) indices.push(s, N + s, N + e, s, N + e, e);
+    return { positions, indices };
+  }
+
+  /* ---------- Podział CSG ---------- */
+  function errText(e) {
+    const m = e && (e.message || e.code) ? (e.message || e.code) : String(e);
+    return e && e.code && !m.includes(e.code) ? `${m} (${e.code})` : m;
+  }
+
+  async function splitModel(M, model, fd, ops, opt) {
+    const { depth, tol } = opt;
+    const report = [], pool = [];
+    const log = (level, key, ...p) => report.push({ level, key, p });
+    const keep = m => {
+      pool.push(m);
+      const s = m.status ? m.status() : 'NoError';
+      const code = typeof s === 'object' ? s.value : s;
+      if (code !== 'NoError' && code !== 0) throw err('eStatus', code);
+      return m;
+    };
+    const solid = mesh => keep(new M.Manifold(new M.Mesh({ numProp: 3, vertProperties: Float32Array.from(mesh.positions), triVerts: Uint32Array.from(mesh.indices) })));
+    const union = list => list.length === 1 ? list[0] : keep(M.Manifold.union(list));
+    const minus = (a, b) => keep(M.Manifold.difference(a, b));
+    const plus = (a, b) => keep(M.Manifold.union(a, b));
+    const common = (a, b) => keep(M.Manifold.intersection(a, b));
+    const vol = m => m.isEmpty() ? 0 : m.volume();
+    const toMesh = m => {
+      const g = m.getMesh(), np = g.numProp, positions = [];
+      for (let i = 0; i < g.vertProperties.length; i += np) positions.push(g.vertProperties[i], g.vertProperties[i + 1], g.vertProperties[i + 2]);
+      return { positions, indices: Array.from(g.triVerts) };
+    };
+    /* Rozdziela na wyspy; nie rusza brył z wewnętrznymi pustkami. */
+    const islands = m => {
+      const list = m.decompose();
+      list.forEach(x => pool.push(x));
+      if (list.length > 1 && list.some(x => x.volume() < 0)) return [m];
+      return list.length ? list : [m];
+    };
+
+    try {
+      let base;
+      try { base = solid(model); }
+      catch (e) { log('error', 'rRejected', errText(e)); return { parts: [], report }; }
+      if (base.isEmpty()) { log('error', 'rEmptyInput'); return { parts: [], report }; }
+      const whole = base;
+      const cx = (model.min[0] + model.max[0]) / 2;
+
+      let lastAll = -1;
+      ops.forEach((o, i) => { if (o.type === 'all') lastAll = i; });
+      const baseColor = lastAll >= 0 ? ops[lastAll].color : null;
+      ops = ops.slice(lastAll + 1).map(o => o.color === baseColor ? { ...o, color: null } : o);
+      /* Skleja wiele brył w jedną siatkę (jeden plik), nie zmieniając ich położenia. */
+      const merge = list => {
+        const positions = [], indices = [];
+        for (const g of list) {
+          const off = positions.length / 3;
+          for (const v of g.positions) positions.push(v);
+          for (const i of g.indices) indices.push(i + off);
+        }
+        return { positions, indices };
+      };
+      const basePart = list => ({ color: baseColor, base: true, pegs: 0, bodies: list.length, slug: 'base', ...merge(list.map(toMesh)) });
+      const colors = [...new Set(ops.filter(o => o.color).map(o => o.color))];
+      if (!colors.length) {
+        if (!baseColor) { log('error', 'rNothing'); return { parts: [], report }; }
+        log('ok', 'rSingle', baseColor.toUpperCase());
+        return { parts: [basePart([whole])], report };
+      }
+
+      let dabNo = 0;
+      const shapes = ops.map(op => {
+        if (op.type === 'fill') return { op, dabs: null };
+        const jitter = (dabNo++ % 5) * 0.0007; // unika idealnie współpłaszczyznowych den
+        const dabs = op.mirror ? [op, mirrorDab(op, cx)] : [op];
+        return { op, dabs, jitter };
+      });
+
+      /* mode: 'part' (dokładna), 'socket' (powiększona), 'cutPart', 'cutSocket' (odejmowanie) */
+      const toolsFor = (s, mode) => {
+        const g = mode === 'socket' ? tol : mode === 'cutSocket' ? -tol : 0;
+        const dExtra = mode === 'socket' ? tol : mode === 'cutPart' ? tol : mode === 'cutSocket' ? 2 * tol : 0;
+        if (s.op.type === 'fill')
+          return [solid(patchVolume(model, fd, s.op.tris, depth + dExtra, 0.05 + (mode.startsWith('cut') ? tol : 0), g))];
+        return s.dabs.map(d => solid(cylinder(d.c, d.n, Math.max(0.05, d.r + g), -(depth + dExtra + s.jitter), liftOf(d.r) + (mode.startsWith('cut') ? tol : 0))));
+      };
+
+      const done = []; // { color, part, socket }
+      let claimed = null;
+      for (let ci = 0; ci < colors.length; ci++) {
+        const color = colors[ci];
+        const name = color.toUpperCase();
+        if (opt.progress) await opt.progress('pColor', name, ci + 1, colors.length);
+        try {
+          let V = null, E = null;
+          for (let i = 0; i < shapes.length;) {
+            const own = shapes[i].op.color === color;
+            let j = i;
+            while (j < shapes.length && (shapes[j].op.color === color) === own) j++;
+            const run = shapes.slice(i, j);
+            i = j;
+            if (own) {
+              const v = union(run.flatMap(s => toolsFor(s, 'part')));
+              const e = union(run.flatMap(s => toolsFor(s, 'socket')));
+              V = V ? plus(V, v) : v;
+              E = E ? plus(E, e) : e;
+            } else if (V) {
+              V = minus(V, union(run.flatMap(s => toolsFor(s, 'cutPart'))));
+              E = minus(E, union(run.flatMap(s => toolsFor(s, 'cutSocket'))));
+            }
+          }
+          if (!V || V.isEmpty()) { log('warn', 'rOverpainted', name); continue; }
+          let part = common(whole, V);
+          if (claimed) part = minus(part, claimed);
+          if (part.isEmpty() || vol(part) < 0.5) {
+            log('error', 'rNoSolid', name, vol(part).toFixed(3));
+            continue;
+          }
+          const socket = common(whole, E);
+          const nextBase = minus(base, socket);
+          claimed = claimed ? plus(claimed, socket) : socket;
+          base = nextBase;
+          done.push({ color, part, socket });
+          log('ok', 'rCut', name, vol(part).toFixed(1));
+        } catch (e) {
+          log('error', 'rCsg', name, errText(e));
+        }
+      }
+      if (!done.length) { log('error', 'rNone'); return { parts: [], report }; }
+
+      /* Kołki */
+      const parts = [];
+      for (const item of done) {
+        const name = item.color.toUpperCase();
+        if (opt.progress) await opt.progress('pPegs', name);
+        let list;
+        try { list = islands(item.part); }
+        catch (e) { log('warn', 'rIslands', name, errText(e)); list = [item.part]; }
+        let no = 0, colorPegs = 0;
+        const bodies = [];
+        for (let part of list) {
+          if (vol(part) < 0.5) { log('warn', 'rCrumb', name, vol(part).toFixed(3)); continue; }
+          no++;
+          const label = `${name}${list.length > 1 ? ' #' + no : ''}`;
+          let pegs = 0, tilt = false;
+          try {
+            const cand = [];
+            const normals = [];
+            for (const s of shapes) {
+              if (s.op.color !== item.color) continue;
+              if (s.dabs) for (const d of s.dabs) cand.push({ c: d.c, n: d.n, r: d.r });
+              else {
+                let area = 0, mid = [0, 0, 0], nn = [0, 0, 0];
+                for (const f of s.op.tris) {
+                  const I = model.indices, P = model.positions;
+                  const A = len(cross(sub(vert(P, I[f * 3 + 1]), vert(P, I[f * 3])), sub(vert(P, I[f * 3 + 2]), vert(P, I[f * 3]))));
+                  area += A; mid = add(mid, mul(fd.centers[f], A)); nn = add(nn, mul(fd.normals[f], A));
+                }
+                if (area > 0) cand.push({ c: mul(mid, 1 / area), n: norm(nn), r: 4 });
+                const step = Math.max(1, Math.floor(s.op.tris.length / 40));
+                for (let k = 0; k < s.op.tris.length; k += step) {
+                  const f = s.op.tris[k];
+                  cand.push({ c: fd.centers[f], n: fd.normals[f], r: 4 });
+                }
+              }
+            }
+            const center = cand.length ? mul(cand.reduce((a, d) => add(a, d.c), [0, 0, 0]), 1 / cand.length) : [0, 0, 0];
+            cand.sort((a, b) => len(sub(a.c, center)) - len(sub(b.c, center)));
+            let first = null, tries = 0;
+            for (const d of cand) {
+              if (pegs >= 2 || tries >= 150) break;
+              const pr = Math.min(2.5, Math.max(1, d.r * 0.55));
+              if (pr + tol + 0.2 > d.r) continue;
+              if (first && (dot(first.n, d.n) < 0.999 || Math.abs(dot(sub(d.c, first.c), first.n)) > 0.05 || len(sub(d.c, first.c)) < 2 * pr + 2 * tol + 2)) continue;
+              tries++;
+              const axis = mul(d.n, -1), L = 3, wall = 0.8;
+              const root = solid(cylinder(d.c, axis, pr, depth - 0.2, depth - 0.02));
+              if (vol(common(part, root)) < vol(root) * 0.98) continue;
+              const under = solid(cylinder(d.c, axis, pr + tol + wall, depth + tol + 0.05, depth + L + tol + wall));
+              if (vol(common(base, under)) < vol(under) * 0.99) continue;
+              const peg = solid(cylinder(d.c, axis, pr, depth - 0.3, depth + L));
+              const hole = solid(cylinder(d.c, axis, pr + tol, depth - 0.3, depth + L + tol));
+              const withPeg = plus(part, peg);
+              if (islands(withPeg).length !== 1) continue;
+              part = withPeg;
+              base = minus(base, hole);
+              first = first || d;
+              pegs++;
+            }
+            if (first) tilt = cand.some(d => dot(d.n, first.n) < 0.87);
+          } catch (e) {
+            log('warn', 'rPegError', label, errText(e));
+          }
+          if (!pegs) log('warn', 'rNoPeg', label);
+          if (tilt) log('warn', 'rCurved', label);
+          try { bodies.push(toMesh(part)); colorPegs += pegs; }
+          catch (e) { log('error', 'rMesh', label, errText(e)); }
+        }
+        if (bodies.length) parts.push({ color: item.color, base: false, pegs: colorPegs, bodies: bodies.length, slug: `color_${item.color.slice(1)}`, ...merge(bodies) });
+      }
+
+      try {
+        const list = base.isEmpty() ? [] : islands(base).filter(b => vol(b) >= 0.5);
+        if (!list.length) log('warn', 'rNoBase');
+        if (list.length > 1) log('warn', 'rBaseSplit', list.length);
+        list.sort((a, b) => b.volume() - a.volume());
+        if (list.length) parts.unshift(basePart(list));
+      } catch (e) { log('error', 'rBaseError', errText(e)); }
+      return { parts, report };
+    } finally {
+      for (const m of new Set(pool)) { try { m.delete && m.delete(); } catch (_) { /* już zwolniony */ } }
+    }
+  }
+
+  return { parseSTL, weld, prepareModel, signedVolume, edgeReport, fixSlivers, validateMesh, buildSTL, makeZip, faceData, floodFill, liftOf, colorAt, cylinder, patchVolume, splitModel, errText };
+})();
+</script>
+<script>
+/* Tłumaczenia: kolejność kolumn jak w LANGS. {0}, {1}… to parametry. */
+const LANGS = [['pl', 'Polski'], ['en', 'English'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['it', 'Italiano'], ['uk', 'Українська'], ['zh', '中文']];
+const TEXT = {
+  wire: ['Siatka','Wireframe','Drahtgitter','Malla','Filaire','Reticolo','Сітка','线框'],
+  camera: ['Kamera','Camera','Kamera','Cámara','Caméra','Camera','Камера','视角'],
+  orbit: ['Ruch kamery','Camera orbit','Kamera drehen','Girar cámara','Orbite caméra','Ruota camera','Обертання камери','旋转视角'],
+  brush: ['Pędzel','Brush','Pinsel','Pincel','Pinceau','Pennello','Пензель','画笔'],
+  bucket: ['Wiaderko','Bucket fill','Fülleimer','Cubo de relleno','Remplissage','Secchiello','Заливка','油漆桶'],
+  eyedrop: ['Pipetka','Eyedropper','Pipette','Cuentagotas','Pipette','Contagocce','Піпетка','吸管'],
+  eraser: ['Gumka','Eraser','Radierer','Borrador','Gomme','Gomma','Гумка','橡皮擦'],
+  mirror: ['Symetria X','X symmetry','X-Symmetrie','Simetría X','Symétrie X','Simmetria X','Симетрія X','X 对称'],
+  mirrorX: ['Lustro X','Mirror X','Spiegel X','Espejo X','Miroir X','Specchio X','Дзеркало X','X 镜像'],
+  on: ['WŁ','ON','AN','SÍ','OUI','SÌ','УВІМК','开'],
+  off: ['WYŁ','OFF','AUS','NO','NON','NO','ВИМК','关'],
+  rmb: ['PPM = Ruch','Right-drag = orbit','Rechtsklick = drehen','Clic der. = girar','Clic droit = orbite','Tasto destro = ruota','ПКМ = обертання','右键 = 旋转'],
+  undo: ['Cofnij (Ctrl+Z)','Undo (Ctrl+Z)','Rückgängig (Ctrl+Z)','Deshacer (Ctrl+Z)','Annuler (Ctrl+Z)','Annulla (Ctrl+Z)','Скасувати (Ctrl+Z)','撤销 (Ctrl+Z)'],
+  redo: ['Ponów (Ctrl+Y)','Redo (Ctrl+Y)','Wiederholen (Ctrl+Y)','Rehacer (Ctrl+Y)','Rétablir (Ctrl+Y)','Ripeti (Ctrl+Y)','Повторити (Ctrl+Y)','重做 (Ctrl+Y)'],
+  size: ['Rozmiar','Size','Größe','Tamaño','Taille','Dimensione','Розмір','大小'],
+  angle: ['Kąt wiaderka','Fill angle','Füllwinkel','Ángulo de relleno','Angle de remplissage','Angolo riempimento','Кут заливки','填充角度'],
+  import: ['Import','Import','Import','Importar','Importer','Importa','Імпорт','导入'],
+  split: ['Dziel','Split','Teilen','Dividir','Découper','Dividi','Розділити','分割'],
+  drop: ['Upuść plik STL lub kliknij','Drop an STL file or click','STL-Datei ablegen oder klicken','Suelta un STL o haz clic','Déposez un STL ou cliquez','Trascina un STL o clicca','Перетягніть STL або натисніть','拖入 STL 文件或点击'],
+  choose: ['Wybierz STL z dysku','Choose STL file','STL-Datei wählen','Elegir archivo STL','Choisir un fichier STL','Scegli file STL','Вибрати файл STL','选择 STL 文件'],
+  noFile: ['Brak wczytanego pliku STL.','No STL file loaded.','Keine STL-Datei geladen.','No hay ningún STL cargado.','Aucun fichier STL chargé.','Nessun file STL caricato.','Файл STL не завантажено.','尚未加载 STL 文件。'],
+  paintAll: ['Pomaluj cały model','Paint whole model','Ganzes Modell färben','Pintar todo el modelo','Peindre tout le modèle','Colora tutto il modello','Пофарбувати всю модель','整个模型上色'],
+  addColor: ['Dodaj kolor','Add colour','Farbe hinzufügen','Añadir color','Ajouter la couleur','Aggiungi colore','Додати колір','添加颜色'],
+  pickColor: ['Wybierz kolor','Pick a colour','Farbe wählen','Elegir color','Choisir une couleur','Scegli colore','Виберіть колір','选择颜色'],
+  tolLabel: ['Tolerancja wcisku (mm)','Fit clearance (mm)','Passungsspiel (mm)','Holgura de encaje (mm)','Jeu d’ajustement (mm)','Gioco di incastro (mm)','Зазор з’єднання (мм)','配合间隙 (mm)'],
+  depthLabel: ['Głębokość koloru (mm)','Colour depth (mm)','Farbtiefe (mm)','Profundidad del color (mm)','Profondeur de couleur (mm)','Profondità colore (mm)','Глибина кольору (мм)','颜色深度 (mm)'],
+  showAll: ['Pokaż wszystko','Show all','Alle anzeigen','Mostrar todo','Tout afficher','Mostra tutto','Показати все','全部显示'],
+  zip: ['Pobierz ZIP','Download ZIP','ZIP herunterladen','Descargar ZIP','Télécharger le ZIP','Scarica ZIP','Завантажити ZIP','下载 ZIP'],
+  back: ['Wróć do malowania','Back to painting','Zurück zum Malen','Volver a pintar','Revenir à la peinture','Torna alla pittura','Повернутися до фарбування','返回上色'],
+  partsTitle: ['Części do druku','Printable parts','Druckteile','Piezas para imprimir','Pièces à imprimer','Parti da stampare','Деталі для друку','打印部件'],
+  dropHere: ['Upuść plik STL','Drop STL file','STL-Datei ablegen','Suelta el STL','Déposez le STL','Rilascia il file STL','Відпустіть файл STL','松开以导入 STL'],
+  closeBtn: ['Zamknij','Close','Schließen','Cerrar','Fermer','Chiudi','Закрити','关闭'],
+  errTitle: ['Błąd (rozwiń)','Error (expand)','Fehler (aufklappen)','Error (desplegar)','Erreur (déplier)','Errore (espandi)','Помилка (розгорнути)','错误（展开）'],
+  report: ['Raport','Report','Bericht','Informe','Rapport','Rapporto','Звіт','报告'],
+  privacy: ['Plik STL jest przetwarzany w Twojej przeglądarce i nie jest nigdzie wysyłany.','Your STL is processed in your browser and is not uploaded anywhere.','Die STL wird im Browser verarbeitet und nirgends hochgeladen.','El STL se procesa en tu navegador y no se sube a ningún sitio.','Le STL est traité dans votre navigateur et n’est envoyé nulle part.','L’STL viene elaborato nel browser e non viene caricato da nessuna parte.','Файл STL обробляється у вашому браузері й нікуди не надсилається.','STL 文件仅在浏览器中处理，不会上传。'],
+  preview: ['Podgląd części (bez malowania)','Part preview (painting off)','Teilevorschau (ohne Malen)','Vista de piezas (sin pintar)','Aperçu des pièces (sans peinture)','Anteprima parti (senza pittura)','Перегляд деталей (без фарбування)','部件预览（不可上色）'],
+  loaded: ['Wczytano: {0}','Loaded: {0}','Geladen: {0}','Cargado: {0}','Chargé : {0}','Caricato: {0}','Завантажено: {0}','已加载：{0}'],
+  triangles: ['trójkąty: {0}','triangles: {0}','Dreiecke: {0}','triángulos: {0}','triangles : {0}','triangoli: {0}','трикутників: {0}','三角面：{0}'],
+  dropped: ['Usunięto zdegenerowane trójkąty: {0}','Degenerate triangles removed: {0}','Entartete Dreiecke entfernt: {0}','Triángulos degenerados eliminados: {0}','Triangles dégénérés supprimés : {0}','Triangoli degeneri rimossi: {0}','Видалено вироджених трикутників: {0}','已删除退化三角面：{0}'],
+  flipped: ['Normalne były skierowane do wewnątrz, odwrócono.','Normals pointed inwards and were flipped.','Normalen zeigten nach innen und wurden umgedreht.','Las normales apuntaban hacia dentro; se invirtieron.','Les normales pointaient vers l’intérieur ; elles ont été inversées.','Le normali erano rivolte all’interno: invertite.','Нормалі були спрямовані всередину, їх перевернуто.','法线朝内，已翻转。'],
+  closed: ['Siatka zamknięta, można dzielić.','Mesh is closed and ready to split.','Netz ist geschlossen und teilbar.','Malla cerrada, lista para dividir.','Maillage fermé, prêt à découper.','Mesh chiusa, pronta da dividere.','Сітка замкнена, можна ділити.','网格封闭，可以分割。'],
+  notClosed: ['Siatka nie jest poprawną bryłą (otwarte: {0}, orientacja: {1}, wielokrotne: {2}). Napraw STL, aby dzielić.','Mesh is not a valid solid (open: {0}, winding: {1}, non-manifold: {2}). Repair the STL to split it.','Netz ist kein gültiger Körper (offen: {0}, Orientierung: {1}, mehrfach: {2}). STL reparieren.','La malla no es un sólido válido (abiertas: {0}, orientación: {1}, múltiples: {2}). Repara el STL.','Le maillage n’est pas un solide valide (ouvertes : {0}, orientation : {1}, multiples : {2}). Réparez le STL.','La mesh non è un solido valido (aperti: {0}, orientamento: {1}, multipli: {2}). Ripara l’STL.','Сітка не є коректним тілом (відкриті: {0}, орієнтація: {1}, кратні: {2}). Виправте STL.','网格不是有效实体（开放边：{0}，方向错误：{1}，非流形：{2}）。请先修复 STL。'],
+  tiny: ['Model ma mniej niż 5 mm. Slicer może nie wykryć warstw. Zapisany w calach lub metrach? Przeskaluj:','The model is under 5 mm. A slicer may find no layers. Saved in inches or metres? Rescale:','Modell ist kleiner als 5 mm. Der Slicer findet evtl. keine Schichten. In Zoll oder Metern gespeichert? Skalieren:','El modelo mide menos de 5 mm. El laminador puede no detectar capas. ¿Está en pulgadas o metros? Reescala:','Le modèle fait moins de 5 mm. Le trancheur peut ne détecter aucune couche. En pouces ou mètres ? Redimensionnez :','Il modello è sotto i 5 mm. Lo slicer potrebbe non trovare layer. In pollici o metri? Ridimensiona:','Модель менша за 5 мм. Слайсер може не знайти шарів. Збережена в дюймах чи метрах? Масштабуйте:','模型小于 5 mm，切片软件可能检测不到层。单位是英寸或米吗？请缩放：'],
+  scale: ['Skaluj ×{0}','Scale ×{0}','Skalieren ×{0}','Escalar ×{0}','Échelle ×{0}','Scala ×{0}','Масштаб ×{0}','缩放 ×{0}'],
+  csgLoading: ['Silnik CSG: wczytywanie…','CSG engine: loading…','CSG-Engine: lädt…','Motor CSG: cargando…','Moteur CSG : chargement…','Motore CSG: caricamento…','Рушій CSG: завантаження…','CSG 引擎：加载中…'],
+  csgReady: ['Silnik CSG: gotowy','CSG engine: ready','CSG-Engine: bereit','Motor CSG: listo','Moteur CSG : prêt','Motore CSG: pronto','Рушій CSG: готовий','CSG 引擎：就绪'],
+  csgFail: ['Silnik CSG nie wczytał się ({0}). Sprawdź internet.','CSG engine failed to load ({0}). Check your connection.','CSG-Engine nicht geladen ({0}). Internet prüfen.','No se cargó el motor CSG ({0}). Revisa la conexión.','Échec du moteur CSG ({0}). Vérifiez la connexion.','Motore CSG non caricato ({0}). Controlla la rete.','Рушій CSG не завантажився ({0}). Перевірте інтернет.','CSG 引擎加载失败（{0}），请检查网络。'],
+  base: ['Baza','Base','Basis','Base','Base','Base','Основа','主体'],
+  bodies: ['bryły: {0}','bodies: {0}','Körper: {0}','cuerpos: {0}','corps : {0}','corpi: {0}','тіл: {0}','实体：{0}'],
+  pegs: ['kołki: {0}','pegs: {0}','Zapfen: {0}','espigas: {0}','tenons : {0}','perni: {0}','штифти: {0}','定位销：{0}'],
+  solo: ['Solo','Solo','Solo','Solo','Seul','Solo','Соло','单独显示'],
+  stale: ['Coś się zmieniło. Podziel ponownie.','Something changed. Split again.','Etwas wurde geändert. Erneut teilen.','Algo cambió. Divide de nuevo.','Des changements ont eu lieu. Redécoupez.','Qualcosa è cambiato. Dividi di nuovo.','Щось змінилося. Розділіть ще раз.','内容已更改，请重新分割。'],
+  pColor: ['{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…','{0} ({1}/{2})…'],
+  pPegs: ['{0}: kołki…','{0}: pegs…','{0}: Zapfen…','{0}: espigas…','{0} : tenons…','{0}: perni…','{0}: штифти…','{0}：定位销…'],
+  eProgram: ['Błąd programu: {0}','Program error: {0}','Programmfehler: {0}','Error del programa: {0}','Erreur du programme : {0}','Errore del programma: {0}','Помилка програми: {0}','程序错误：{0}'],
+  eWebgl: ['Nie można uruchomić WebGL: {0}','WebGL could not start: {0}','WebGL konnte nicht starten: {0}','No se pudo iniciar WebGL: {0}','Impossible de lancer WebGL : {0}','Impossibile avviare WebGL: {0}','Не вдалося запустити WebGL: {0}','无法启动 WebGL：{0}'],
+  eLoad: ['Nie wczytano {0}: {1}','Could not load {0}: {1}','{0} nicht geladen: {1}','No se pudo cargar {0}: {1}','Impossible de charger {0} : {1}','Impossibile caricare {0}: {1}','Не вдалося завантажити {0}: {1}','无法加载 {0}：{1}'],
+  eNotStl: ['To nie jest plik STL.','Not an STL file.','Keine STL-Datei.','No es un archivo STL.','Ce n’est pas un fichier STL.','Non è un file STL.','Це не файл STL.','不是 STL 文件。'],
+  eShort: ['Plik jest za krótki.','The file is too short.','Datei ist zu kurz.','El archivo es demasiado corto.','Fichier trop court.','File troppo corto.','Файл надто короткий.','文件太短。'],
+  eAscii: ['Uszkodzony ASCII STL.','Damaged ASCII STL.','Beschädigte ASCII-STL.','STL ASCII dañado.','STL ASCII endommagé.','STL ASCII danneggiato.','Пошкоджений ASCII STL.','ASCII STL 已损坏。'],
+  eNoTris: ['Brak trójkątów (plik pusty lub ucięty).','No triangles (empty or truncated file).','Keine Dreiecke (leer oder abgeschnitten).','Sin triángulos (vacío o truncado).','Aucun triangle (vide ou tronqué).','Nessun triangolo (vuoto o troncato).','Немає трикутників (порожній або обрізаний файл).','没有三角面（文件为空或不完整）。'],
+  eNaN: ['Nieprawidłowe współrzędne (NaN/∞).','Invalid coordinates (NaN/∞).','Ungültige Koordinaten (NaN/∞).','Coordenadas no válidas (NaN/∞).','Coordonnées non valides (NaN/∞).','Coordinate non valide (NaN/∞).','Некоректні координати (NaN/∞).','坐标无效 (NaN/∞)。'],
+  eDegenerate: ['Same zdegenerowane trójkąty.','Only degenerate triangles.','Nur entartete Dreiecke.','Solo triángulos degenerados.','Uniquement des triangles dégénérés.','Solo triangoli degeneri.','Лише вироджені трикутники.','只有退化三角面。'],
+  eStatus: ['Status silnika: {0}','Engine status: {0}','Engine-Status: {0}','Estado del motor: {0}','État du moteur : {0}','Stato del motore: {0}','Стан рушія: {0}','引擎状态：{0}'],
+  eLimit: ['Limit śladów pędzla: {0}. Użyj większego pędzla lub wiaderka.','Brush stroke limit: {0}. Use a larger brush or bucket.','Pinselspur-Limit: {0}. Größeren Pinsel oder Fülleimer nutzen.','Límite de trazos: {0}. Usa un pincel mayor o el cubo.','Limite de touches : {0}. Utilisez un pinceau plus grand ou le remplissage.','Limite pennellate: {0}. Usa un pennello più grande o il secchiello.','Ліміт мазків: {0}. Візьміть більший пензель або заливку.','笔触上限：{0}。请用更大的画笔或油漆桶。'],
+  eMirror: ['Lustro: brak ściany po drugiej stronie.','Mirror: no matching face on the other side.','Spiegel: keine passende Fläche gegenüber.','Espejo: no hay cara correspondiente.','Miroir : aucune face correspondante.','Specchio: nessuna faccia corrispondente.','Дзеркало: немає відповідної грані.','镜像：另一侧没有对应面。'],
+  eImportFirst: ['Najpierw wczytaj plik STL.','Load an STL file first.','Zuerst eine STL-Datei laden.','Primero carga un STL.','Chargez d’abord un STL.','Carica prima un file STL.','Спочатку завантажте STL.','请先加载 STL 文件。'],
+  eOpenModel: ['Model nie jest zamkniętą bryłą. Napraw STL.','The model is not a closed solid. Repair the STL.','Modell ist nicht geschlossen. STL reparieren.','El modelo no está cerrado. Repara el STL.','Le modèle n’est pas fermé. Réparez le STL.','Il modello non è chiuso. Ripara l’STL.','Модель не є замкненим тілом. Виправте STL.','模型不是封闭实体，请修复 STL。'],
+  eUnpainted: ['Najpierw pomaluj model.','Paint the model first.','Zuerst das Modell bemalen.','Primero pinta el modelo.','Peignez d’abord le modèle.','Colora prima il modello.','Спочатку пофарбуйте модель.','请先给模型上色。'],
+  eEngine: ['Silnik manifold-3d się nie załadował: {0}','The manifold-3d engine failed to load: {0}','manifold-3d nicht geladen: {0}','No se cargó manifold-3d: {0}','Échec du chargement de manifold-3d : {0}','manifold-3d non caricato: {0}','Не завантажився manifold-3d: {0}','manifold-3d 加载失败：{0}'],
+  eSplit: ['Podział zakończony z błędami. Zobacz raport.','Split finished with errors. See the report.','Teilen mit Fehlern beendet. Siehe Bericht.','División con errores. Mira el informe.','Découpage terminé avec erreurs. Voir le rapport.','Divisione con errori. Vedi il rapporto.','Поділ завершено з помилками. Див. звіт.','分割完成但有错误，请查看报告。'],
+  eNoParts: ['Nie ma jeszcze części.','No parts yet.','Noch keine Teile.','Aún no hay piezas.','Aucune pièce pour l’instant.','Ancora nessuna parte.','Деталей ще немає.','还没有部件。'],
+  eSkipped: ['Pominięte wadliwe części: {0}','Faulty parts skipped: {0}','Fehlerhafte Teile ausgelassen: {0}','Piezas defectuosas omitidas: {0}','Pièces défectueuses ignorées : {0}','Parti difettose saltate: {0}','Пропущено дефектних деталей: {0}','已跳过有缺陷的部件：{0}'],
+  rRaw: ['{0}','{0}','{0}','{0}','{0}','{0}','{0}','{0}'],
+  rRejected: ['Silnik odrzucił model: {0}','Engine rejected the model: {0}','Engine hat das Modell abgelehnt: {0}','El motor rechazó el modelo: {0}','Le moteur a rejeté le modèle : {0}','Il motore ha rifiutato il modello: {0}','Рушій відхилив модель: {0}','引擎拒绝了模型：{0}'],
+  rEmptyInput: ['Model w silniku jest pusty.','The model is empty in the engine.','Modell ist in der Engine leer.','El modelo está vacío en el motor.','Le modèle est vide dans le moteur.','Il modello è vuoto nel motore.','Модель у рушії порожня.','引擎中的模型为空。'],
+  rNothing: ['Nic nie jest pomalowane.','Nothing is painted.','Nichts bemalt.','No hay nada pintado.','Rien n’est peint.','Nulla è colorato.','Нічого не пофарбовано.','没有任何上色。'],
+  rSingle: ['Cały model w jednym kolorze {0}: jedna część.','Whole model in one colour {0}: one part.','Ganzes Modell einfarbig {0}: ein Teil.','Modelo entero en un color {0}: una pieza.','Modèle entier en {0} : une pièce.','Modello intero in {0}: una parte.','Уся модель одним кольором {0}: одна деталь.','整个模型为单色 {0}：一个部件。'],
+  rOverpainted: ['{0}: w całości zamalowany, pominięty.','{0}: fully painted over, skipped.','{0}: vollständig übermalt, ausgelassen.','{0}: cubierto por completo, omitido.','{0} : entièrement recouvert, ignoré.','{0}: completamente ricoperto, saltato.','{0}: повністю зафарбований, пропущено.','{0}：已被完全覆盖，跳过。'],
+  rNoSolid: ['{0}: brak bryły ({1} mm³), kolor zostaje w bazie.','{0}: no solid ({1} mm³), colour stays in base.','{0}: kein Körper ({1} mm³), Farbe bleibt in der Basis.','{0}: sin sólido ({1} mm³), queda en la base.','{0} : aucun solide ({1} mm³), reste dans la base.','{0}: nessun solido ({1} mm³), resta nella base.','{0}: немає тіла ({1} мм³), колір лишається в основі.','{0}：无实体 ({1} mm³)，颜色保留在主体。'],
+  rCut: ['{0}: wycięto {1} mm³.','{0}: cut {1} mm³.','{0}: {1} mm³ ausgeschnitten.','{0}: cortados {1} mm³.','{0} : {1} mm³ découpés.','{0}: tagliati {1} mm³.','{0}: вирізано {1} мм³.','{0}：已切出 {1} mm³。'],
+  rCsg: ['{0}: błąd CSG, kolor zostaje w bazie. {1}','{0}: CSG error, colour stays in base. {1}','{0}: CSG-Fehler, Farbe bleibt in der Basis. {1}','{0}: error CSG, queda en la base. {1}','{0} : erreur CSG, reste dans la base. {1}','{0}: errore CSG, resta nella base. {1}','{0}: помилка CSG, колір лишається в основі. {1}','{0}：CSG 错误，颜色保留在主体。{1}'],
+  rNone: ['Nie wycięto żadnego koloru.','No colour could be cut.','Keine Farbe ausgeschnitten.','No se pudo cortar ningún color.','Aucune couleur découpée.','Nessun colore tagliato.','Жоден колір не вирізано.','没有切出任何颜色。'],
+  rIslands: ['{0}: nie rozdzielono wysp. {1}','{0}: could not separate islands. {1}','{0}: Inseln nicht getrennt. {1}','{0}: no se separaron las islas. {1}','{0} : îlots non séparés. {1}','{0}: isole non separate. {1}','{0}: не вдалося розділити острівці. {1}','{0}：无法分离孤立块。{1}'],
+  rCrumb: ['{0}: odrzucono okruch {1} mm³.','{0}: dropped a crumb of {1} mm³.','{0}: Krümel von {1} mm³ verworfen.','{0}: fragmento de {1} mm³ descartado.','{0} : miette de {1} mm³ supprimée.','{0}: frammento di {1} mm³ scartato.','{0}: відкинуто крихту {1} мм³.','{0}：丢弃 {1} mm³ 的碎屑。'],
+  rPegError: ['{0}: błąd kołka. {1}','{0}: peg error. {1}','{0}: Zapfenfehler. {1}','{0}: error de espiga. {1}','{0} : erreur de tenon. {1}','{0}: errore del perno. {1}','{0}: помилка штифта. {1}','{0}：定位销错误。{1}'],
+  rNoPeg: ['{0}: bez kołka, wklej na klej.','{0}: no peg, glue it in.','{0}: ohne Zapfen, einkleben.','{0}: sin espiga, pégala.','{0} : sans tenon, à coller.','{0}: senza perno, da incollare.','{0}: без штифта, вклейте.','{0}：无定位销，请用胶水粘合。'],
+  rCurved: ['{0}: mocno zakrzywiona, sprawdź, czy da się wsunąć.','{0}: strongly curved, check that it can be inserted.','{0}: stark gekrümmt, Einsetzbarkeit prüfen.','{0}: muy curvada, comprueba que encaje.','{0} : très courbée, vérifiez l’insertion.','{0}: molto curva, verifica che si inserisca.','{0}: дуже вигнута, перевірте, чи вставляється.','{0}：曲率大，请检查能否装入。'],
+  rMesh: ['{0}: nie można pobrać siatki. {1}','{0}: could not read the mesh. {1}','{0}: Netz nicht lesbar. {1}','{0}: no se pudo leer la malla. {1}','{0} : maillage illisible. {1}','{0}: mesh non leggibile. {1}','{0}: не вдалося отримати сітку. {1}','{0}：无法读取网格。{1}'],
+  rNoBase: ['Całość przypisana do kolorów, brak bazy.','Everything went to colours, no base left.','Alles den Farben zugeordnet, keine Basis.','Todo pasó a colores, no queda base.','Tout est en couleurs, aucune base.','Tutto assegnato ai colori, nessuna base.','Усе віднесено до кольорів, основи немає.','全部分给了颜色，没有主体。'],
+  rBaseSplit: ['Baza ma {0} niepołączone bryły (w jednym pliku). Aby jej nie przecinać, zmniejsz głębokość koloru.','The base has {0} disconnected bodies (in one file). Reduce colour depth to avoid cutting through it.','Basis hat {0} getrennte Körper (in einer Datei). Farbtiefe verringern, um sie nicht zu durchtrennen.','La base tiene {0} cuerpos separados (en un archivo). Reduce la profundidad del color para no atravesarla.','La base comporte {0} corps séparés (un seul fichier). Réduisez la profondeur de couleur pour ne pas la traverser.','La base ha {0} corpi separati (in un file). Riduci la profondità del colore per non tagliarla.','Основа має {0} окремі тіла (в одному файлі). Зменште глибину кольору, щоб не прорізати її.','主体有 {0} 个不相连的实体（同一文件）。请减小颜色深度以免切穿。'],
+  rBaseError: ['Błąd bazy: {0}','Base error: {0}','Fehler in der Basis: {0}','Error en la base: {0}','Erreur de base : {0}','Errore nella base: {0}','Помилка основи: {0}','主体错误：{0}'],
+  rTolZero: ['Tolerancja 0 mm: bez szlifowania nie wejdzie.','0 mm clearance: parts will not fit without sanding.','0 mm Spiel: passt nicht ohne Schleifen.','Holgura 0 mm: no encajará sin lijar.','Jeu de 0 mm : ponçage nécessaire.','Gioco 0 mm: serve carteggiare.','Зазор 0 мм: без шліфування не увійде.','间隙 0 mm：不打磨装不进去。'],
+  rBlocked: ['{0}: STL zablokowany, {1}','{0}: STL blocked, {1}','{0}: STL gesperrt, {1}','{0}: STL bloqueado, {1}','{0} : STL bloqué, {1}','{0}: STL bloccato, {1}','{0}: STL заблоковано, {1}','{0}：STL 已阻止，{1}'],
+  rWarn: ['{0}: {1}','{0}: {1}','{0}: {1}','{0}: {1}','{0}: {1}','{0}: {1}','{0}: {1}','{0}: {1}'],
+  rThin: ['{0}: bardzo cienka ({1} mm), slicer może nie utworzyć warstw.','{0}: very thin ({1} mm), the slicer may produce no layers.','{0}: sehr dünn ({1} mm), evtl. keine Schichten.','{0}: muy fina ({1} mm), puede no generar capas.','{0} : très fine ({1} mm), risque de n’avoir aucune couche.','{0}: molto sottile ({1} mm), lo slicer potrebbe non creare layer.','{0}: дуже тонка ({1} мм), слайсер може не створити шарів.','{0}：太薄 ({1} mm)，切片软件可能生成不出层。'],
+  vFew: ['za mało trójkątów','too few triangles','zu wenige Dreiecke','muy pocos triángulos','trop peu de triangles','troppo pochi triangoli','замало трикутників','三角面太少'],
+  vZero: ['zerowe normalne: {0}','zero normals: {0}','Nullnormalen: {0}','normales nulas: {0}','normales nulles : {0}','normali nulle: {0}','нульові нормалі: {0}','零法线：{0}'],
+  vOpen: ['otwarte krawędzie: {0}','open edges: {0}','offene Kanten: {0}','aristas abiertas: {0}','arêtes ouvertes : {0}','spigoli aperti: {0}','відкриті ребра: {0}','开放边：{0}'],
+  vWinding: ['błędna orientacja krawędzi: {0}','inconsistent winding edges: {0}','falsch orientierte Kanten: {0}','aristas mal orientadas: {0}','arêtes mal orientées : {0}','spigoli mal orientati: {0}','неузгоджені ребра: {0}','方向不一致的边：{0}'],
+  vMulti: ['bryła styka się sama ze sobą, krawędzie: {0}','self-touching edges: {0}','sich berührende Kanten: {0}','aristas que se tocan: {0}','arêtes en contact : {0}','spigoli a contatto: {0}','ребра самодотику: {0}','自接触边：{0}'],
+  vVolume: ['objętość niedodatnia','volume is not positive','Volumen nicht positiv','volumen no positivo','volume non positif','volume non positivo','об’єм не додатний','体积不是正数'],
+};
+const STATIC = [
+  ['#btn-wire','text','wire'], ['#btn-cam','text','camera'],
+  ['[data-tool=orbit]','data-tip','orbit'], ['[data-tool=orbit]','title','orbit'], ['[data-tool=brush]','data-tip','brush'], ['[data-tool=brush]','title','brush'],
+  ['[data-tool=bucket]','data-tip','bucket'], ['[data-tool=bucket]','title','bucket'], ['[data-tool=eyedrop]','data-tip','eyedrop'], ['[data-tool=eyedrop]','title','eyedrop'],
+  ['[data-tool=eraser]','data-tip','eraser'], ['[data-tool=eraser]','title','eraser'], ['#btn-mirror','data-tip','mirror'], ['#btn-mirror','title','mirror'],
+  ['#btn-undo','data-tip','undo'], ['#btn-undo','title','undo'], ['#btn-redo','data-tip','redo'], ['#btn-redo','title','redo'],
+  ['#l-size','text','size'], ['#l-angle','text','angle'], ['[data-tab=import]','text','import'], ['[data-tab=split]','text','split'],
+  ['#dropzone','text','drop'], ['#privacy','text','privacy'], ['#btn-import','text','choose'], ['#l-tol','text','tolLabel'], ['#l-depth','text','depthLabel'], ['#btn-split','text','split'],
+  ['#btn-show-all','text','showAll'], ['#btn-download-all','text','zip'], ['#btn-paint-view','text','back'], ['#l-parts','text','partsTitle'],
+  ['#btn-paint-all','data-tip','paintAll'], ['#btn-paint-all','title','paintAll'], ['#btn-add-color','title','addColor'], ['#color-picker','title','pickColor'], ['#viewport','data-drop','dropHere'],
+];
+let lang = (() => {
+  let saved = null;
+  try { saved = localStorage.getItem('colorsplit-lang'); } catch (_) { /* tryb prywatny */ }
+  const codes = LANGS.map(l => l[0]);
+  return [saved, (navigator.language || '').slice(0, 2)].find(c => codes.includes(c)) || 'en';
+})();
+function t(key, ...p) {
+  const row = TEXT[key];
+  if (!row) return key;
+  return row[LANGS.findIndex(l => l[0] === lang)].replace(/\{(\d)\}/g, (_, i) => p[i]);
+}
+</script>
+<script type="module" onerror="bootFail()">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+window.__appStarted = true;
+const MANIFOLD_URL = 'https://cdn.jsdelivr.net/npm/manifold-3d@3.5.1/manifold.js';
+const BASE_HEX = '#cbd5e1';
+const MAX_DABS = 2000;
+
+const $ = id => document.getElementById(id);
+const viewport = $('viewport');
+const errBox = $('err');
+let lastErr = null;
+const errMessage = e => e && e.key ? t(e.key, ...e.p) : CS.errText(e);
+const drawErr = () => {
+  if (!lastErr) return;
+  $('err-title').textContent = '⚠ ' + t('errTitle');
+  $('err-body').textContent = lastErr();
+  $('err-close').title = t('closeBtn');
+};
+const showErr = (key, ...p) => { lastErr = () => t(key, ...p.map(x => typeof x === 'function' ? x() : x)); $('err-details').open = false; errBox.style.display = 'flex'; drawErr(); };
+const clearErr = () => { errBox.style.display = 'none'; lastErr = null; };
+$('err-close').addEventListener('click', clearErr);
+window.addEventListener('error', e => showErr('eProgram', e.message));
+window.addEventListener('unhandledrejection', e => showErr('eProgram', CS.errText(e.reason)));
+
+document.querySelectorAll('.insp-tab').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.insp-tab').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.insp-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === b.dataset.tab));
+  resize();
+}));
+
+/* ---------- Scena ---------- */
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { showErr('eWebgl', e.message); throw e; }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+viewport.insertBefore(renderer.domElement, viewport.firstChild);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+camera.position.set(70, 55, 85);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
+scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 1.35);
+sun.position.set(80, 120, 70);
+scene.add(sun);
+const grid = new THREE.GridHelper(160, 32, 0x334155, 0x1e293b);
+scene.add(grid);
+
+/* STL ma oś Z do góry: grupa obraca widok, dane pozostają w układzie pliku. */
+const world = new THREE.Group();
+world.rotation.x = -Math.PI / 2;
+const offsetGroup = new THREE.Group();
+world.add(offsetGroup);
+scene.add(world);
+const paintGroup = new THREE.Group(), partsGroup = new THREE.Group();
+offsetGroup.add(paintGroup, partsGroup);
+
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 48),
+  new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthTest: false }));
+ring.visible = false;
+ring.renderOrder = 10;
+scene.add(ring);
+
+/* ---------- Stan ---------- */
+let model = null, fd = null, paintMesh = null, modelName = '';
+let actions = [], redo = [], stroke = null;
+let parts = [], busy = false, showingParts = false;
+let report = [], soupNow = null, csgState = ['csgLoading'];
+let palette = ['#ef4444', '#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'];
+let activeColor = palette[0];
+let tool = 'brush', brushRadius = 3, bucketDeg = 30, depth = 2, mirrorX = false, wireframe = false, spaceHeld = false;
+
+const allOps = () => actions.flatMap(a => a);
+const baseColor = () => allOps().reduce((c, o) => o.type === 'all' ? o.color : c, null) || BASE_HEX;
+const centerX = () => (model.min[0] + model.max[0]) / 2;
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+
+/* ---------- Shader malowania ---------- */
+const dabData = new Float32Array(3 * 4 * MAX_DABS);
+const dabTex = new THREE.DataTexture(dabData, 3, MAX_DABS, THREE.RGBAFormat, THREE.FloatType);
+const uniforms = { uDabs: { value: dabTex }, uCount: { value: 0 }, uDepth: { value: depth }, uCx: { value: 0 } };
+const paintMaterial = new THREE.ShaderMaterial({
+  uniforms,
+  side: THREE.DoubleSide,
+  vertexShader: `
+    attribute vec3 aColor;
+    attribute float aSeq;
+    varying vec3 vPos, vNormalWorld, vColor;
+    varying float vSeq;
+    void main() {
+      vPos = position; vColor = aColor; vSeq = aSeq;
+      vNormalWorld = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform highp sampler2D uDabs;
+    uniform int uCount;
+    uniform float uDepth, uCx;
+    varying vec3 vPos, vNormalWorld, vColor;
+    varying float vSeq;
+    bool hit(vec3 c, vec3 n, float r) {
+      vec3 q = vPos - c;
+      float h = dot(q, n);
+      return h >= -uDepth && h <= min(1.0, r * 0.5 + 0.1) && length(q - n * h) <= r;
+    }
+    void main() {
+      vec3 col = vColor;
+      for (int i = 0; i < ${MAX_DABS}; i++) {
+        if (i >= uCount) break;
+        vec4 a = texelFetch(uDabs, ivec2(0, i), 0);
+        vec4 b = texelFetch(uDabs, ivec2(1, i), 0);
+        vec4 c = texelFetch(uDabs, ivec2(2, i), 0);
+        if (b.w < vSeq) continue;
+        bool on = hit(a.xyz, b.xyz, a.w);
+        if (!on && c.w > 0.5) on = hit(vec3(2.0 * uCx - a.x, a.y, a.z), vec3(-b.x, b.y, b.z), a.w);
+        if (on) col = c.rgb;
+      }
+      vec3 n = normalize(vNormalWorld) * (gl_FrontFacing ? 1.0 : -1.0);
+      float diff = max(dot(n, normalize(vec3(0.6, 0.9, 0.5))), 0.0);
+      gl_FragColor = vec4(col * (0.42 + 0.52 * diff + 0.14 * (0.5 + 0.5 * n.y)), 1.0);
+    }`
+});
+
+function writeDab(i, op, seq, base) {
+  dabData.set([...op.c, op.r, ...op.n, seq, ...rgb(op.color || base), op.mirror ? 1 : 0], i * 12);
+}
+function applyFill(op, seq, base) {
+  const col = paintMesh.geometry.attributes.aColor, sq = paintMesh.geometry.attributes.aSeq;
+  const c = rgb(op.color || base);
+  const tris = op.type === 'all' ? fd.normals.keys() : op.tris;
+  for (const f of tris) for (let k = 0; k < 3; k++) { col.setXYZ(f * 3 + k, ...c); sq.setX(f * 3 + k, seq); }
+  col.needsUpdate = true; sq.needsUpdate = true;
+}
+const dabCount = () => allOps().filter(o => o.type === 'dab').length;
+function rebuildPaint() {
+  if (!paintMesh) return;
+  const col = paintMesh.geometry.attributes.aColor, sq = paintMesh.geometry.attributes.aSeq;
+  const c = rgb(BASE_HEX);
+  for (let i = 0; i < col.count; i++) { col.setXYZ(i, ...c); sq.setX(i, -1); }
+  col.needsUpdate = true; sq.needsUpdate = true;
+  let n = 0, base = BASE_HEX;
+  allOps().forEach((op, seq) => {
+    if (op.type === 'all') base = op.color;
+    if (op.type === 'dab') writeDab(n++, op, seq, base); else applyFill(op, seq, base);
+  });
+  uniforms.uCount.value = n;
+  dabTex.needsUpdate = true;
+}
+
+/* ---------- Części / widoki ---------- */
+function disposeParts() {
+  partsGroup.children.slice().forEach(m => { partsGroup.remove(m); m.geometry.dispose(); m.material.dispose(); });
+}
+function showPaintView() {
+  showingParts = false;
+  partsGroup.visible = false; paintGroup.visible = true;
+  updateHud();
+}
+function showParts(only) {
+  if (!parts.length) { showPaintView(); return; }
+  showingParts = true;
+  paintGroup.visible = false; partsGroup.visible = true;
+  partsGroup.children.forEach((m, i) => { m.visible = only === undefined || i === only; });
+  ring.visible = false;
+  updateHud();
+}
+let stale = false;
+function invalidateParts() {
+  stale = stale || parts.length > 0;
+  parts = []; report = []; disposeParts(); showPaintView();
+  renderList(); renderReport();
+}
+
+/* ---------- Import ---------- */
+function loadBuffer(buf, name) {
+  loadSoup(CS.parseSTL(buf), name);
+}
+function loadSoup(soup, name) {
+  const next = CS.prepareModel(soup);
+  if (!next.indices.length) throw Object.assign(new Error('eDegenerate'), { key: 'eDegenerate', p: [] });
+  soupNow = soup;
+  const nextFd = CS.faceData(next);
+
+  const n = next.indices.length;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const v = next.indices[i] * 3;
+    pos.set([next.positions[v], next.positions[v + 1], next.positions[v + 2]], i * 3);
+    nor.set(nextFd.normals[Math.floor(i / 3)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  g.setAttribute('aSeq', new THREE.BufferAttribute(new Float32Array(n), 1));
+
+  model = next; fd = nextFd; modelName = name; actions = []; redo = []; stroke = null;
+  if (paintMesh) { paintGroup.remove(paintMesh); paintMesh.geometry.dispose(); }
+  paintMesh = new THREE.Mesh(g, paintMaterial);
+  paintMesh.frustumCulled = false;
+  paintGroup.add(paintMesh);
+  uniforms.uCx.value = centerX();
+  rebuildPaint(); invalidateParts(); stale = false; renderList();
+  offsetGroup.position.set(-centerX(), -(model.min[1] + model.max[1]) / 2, -model.min[2]);
+  const big = Math.max(...model.size);
+  grid.scale.setScalar(Math.max(1, big * 1.6 / 160));
+  camera.far = Math.max(5000, big * 20); camera.near = Math.max(0.05, big / 2000); camera.updateProjectionMatrix();
+  resetCamera();
+  importLog();
+}
+
+function importLog() {
+  const el = $('import-log');
+  el.textContent = '';
+  if (!model) { el.textContent = t('noFile'); return; }
+  const line = (text, cls) => {
+    const d = document.createElement(cls === 'error' ? 'details' : 'div');
+    if (cls) d.className = cls;
+    if (cls === 'error') {
+      const s = document.createElement('summary'), body = document.createElement('div');
+      s.textContent = '✕ ' + t('errTitle'); body.textContent = text; d.append(s, body);
+    } else d.textContent = text;
+    el.appendChild(d);
+  };
+  line(t('loaded', modelName));
+  line(`${model.size.map(s => s.toFixed(2)).join(' × ')} mm • ${t('triangles', model.indices.length / 3)}`);
+  if (model.dropped) line(t('dropped', model.dropped), 'warn');
+  if (model.flipped) line(t('flipped'), 'warn');
+  if (model.closed) line(t('closed'), 'ok');
+  else line(t('notClosed', model.report.open, model.report.winding, model.report.multi), 'error');
+  if (Math.max(...model.size) < 5) {
+    line(t('tiny'), 'error');
+    for (const f of [25.4, 1000]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = t('scale', f); b.style.marginRight = '6px';
+      b.addEventListener('click', () => { if (!busy) loadSoup(soupNow.map(v => v * f), modelName); });
+      el.appendChild(b);
+    }
+  }
+}
+
+async function loadFile(file) {
+  if (!file || busy) return;
+  clearErr();
+  try {
+    if (!file.name.toLowerCase().endsWith('.stl')) throw Object.assign(new Error('eNotStl'), { key: 'eNotStl', p: [] });
+    loadBuffer(await file.arrayBuffer(), file.name);
+  } catch (e) { showErr('eLoad', file.name, () => errMessage(e)); }
+}
+const fileInput = $('file-stl');
+$('btn-import').addEventListener('click', () => fileInput.click());
+$('dropzone').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { loadFile(fileInput.files[0]); fileInput.value = ''; });
+window.addEventListener('dragover', e => { e.preventDefault(); viewport.classList.add('dragover'); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) viewport.classList.remove('dragover'); });
+window.addEventListener('drop', e => { e.preventDefault(); viewport.classList.remove('dragover'); loadFile(e.dataTransfer.files[0]); });
+
+/* ---------- Narzędzia ---------- */
+function updateHud() {
+  $('hud-status').textContent = showingParts ? t('preview')
+    : `${spaceHeld ? t('orbit') + ' (Space)' : t(tool)} • ${t('mirrorX')}: ${t(mirrorX ? 'on' : 'off')} • ${t('rmb')}`;
+}
+function setTool(next) {
+  tool = next;
+  if (showingParts && next !== 'orbit') showPaintView();
+  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+  ring.visible = false;
+  updateHud();
+}
+document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+$('btn-mirror').addEventListener('click', () => { mirrorX = !mirrorX; $('btn-mirror').classList.toggle('active', mirrorX); updateHud(); });
+
+function setColor(hex) {
+  activeColor = hex.toLowerCase();
+  $('color-picker').value = activeColor;
+  ring.material.color.set(activeColor);
+  renderPalette();
+}
+function renderPalette() {
+  const strip = $('palette-strip');
+  strip.textContent = '';
+  palette.forEach(hex => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.title = hex;
+    b.className = 'sw' + (hex === activeColor ? ' active' : '');
+    b.style.background = hex;
+    b.addEventListener('click', () => setColor(hex));
+    strip.appendChild(b);
+  });
+}
+const addColor = hex => { const h = hex.toLowerCase(); if (!palette.includes(h)) palette.push(h); setColor(h); };
+$('color-picker').addEventListener('change', e => addColor(e.target.value));
+$('btn-add-color').addEventListener('click', () => addColor($('color-picker').value));
+renderPalette();
+
+const slider = (id, out, digits, apply) => $(id).addEventListener('input', e => {
+  const v = Number(e.target.value);
+  $(out).textContent = v.toFixed(digits);
+  apply(v);
+});
+slider('hud-radius', 'hud-radius-val', 1, v => { brushRadius = v; });
+slider('hud-tol', 'hud-tol-val', 0, v => { bucketDeg = v; });
+slider('offset', 'offset-val', 2, () => { if (!busy) invalidateParts(); });
+slider('depth', 'depth-val', 1, v => { depth = v; uniforms.uDepth.value = v; if (!busy) invalidateParts(); });
+
+$('btn-wire').addEventListener('click', () => {
+  wireframe = !wireframe;
+  $('btn-wire').classList.toggle('active', wireframe);
+  paintMaterial.wireframe = wireframe;
+  partsGroup.children.forEach(m => { m.material.wireframe = wireframe; });
+});
+function resetCamera() {
+  const s = model ? model.size : [40, 40, 40];
+  const d = Math.max(...s, 1) * 1.7;
+  controls.target.set(0, s[2] * 0.45, 0);
+  camera.position.set(d * 0.8, d * 0.65, d);
+  controls.update();
+}
+$('btn-cam').addEventListener('click', resetCamera);
+
+function undo() {
+  if (busy || !actions.length) return;
+  endStroke();
+  redo.push(actions.pop());
+  rebuildPaint(); invalidateParts();
+}
+function redoAction() {
+  if (busy || !redo.length) return;
+  actions.push(redo.pop());
+  rebuildPaint(); invalidateParts();
+}
+$('btn-undo').addEventListener('click', undo);
+$('btn-redo').addEventListener('click', redoAction);
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); spaceHeld = true; ring.visible = false; updateHud(); return; }
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (k === 'z') { e.preventDefault(); if (e.shiftKey) redoAction(); else undo(); }
+    else if (k === 'y') { e.preventDefault(); redoAction(); }
+    return;
+  }
+  const next = { r: 'orbit', b: 'brush', g: 'bucket', e: 'eraser', i: 'eyedrop' }[k];
+  if (next) setTool(next);
+});
+window.addEventListener('keyup', e => { if (e.code === 'Space') { e.preventDefault(); spaceHeld = false; updateHud(); } });
+window.addEventListener('blur', () => { spaceHeld = false; updateHud(); });
+
+/* ---------- Malowanie ---------- */
+const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+function hitTest(e) {
+  if (!paintMesh || showingParts) return null;
+  const rect = canvas.getBoundingClientRect();
+  pointer.set((e.clientX - rect.left) / rect.width * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  scene.updateMatrixWorld();
+  raycaster.setFromCamera(pointer, camera);
+  const h = raycaster.intersectObject(paintMesh, false)[0];
+  if (!h) return null;
+  const local = paintMesh.worldToLocal(h.point.clone());
+  return { world: h.point, p: [local.x, local.y, local.z], tri: h.faceIndex, n: fd.normals[h.faceIndex] };
+}
+function updateRing(h) {
+  ring.visible = !!h && !spaceHeld && (tool === 'brush' || tool === 'eraser');
+  if (!ring.visible) return;
+  const n = new THREE.Vector3(...h.n).transformDirection(paintMesh.matrixWorld);
+  ring.position.copy(h.world).addScaledVector(n, 0.05);
+  ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+  ring.scale.setScalar(brushRadius);
+}
+function addDab(h) {
+  const last = stroke.last;
+  if (last && Math.hypot(...h.p.map((v, i) => v - last.p[i])) < brushRadius * 0.4 &&
+      h.n.reduce((s, v, i) => s + v * last.n[i], 0) > 0.95) return;
+  const n = dabCount();
+  if (n >= MAX_DABS) { showErr('eLimit', MAX_DABS); return; }
+  const op = { type: 'dab', color: stroke.color, c: h.p, n: h.n, r: brushRadius, mirror: mirrorX };
+  stroke.ops.push(op);
+  if (stroke.ops.length === 1) { actions.push(stroke.ops); redo = []; invalidateParts(); }
+  writeDab(n, op, allOps().length - 1, baseColor());
+  uniforms.uCount.value = n + 1;
+  dabTex.needsUpdate = true;
+  stroke.last = h;
+}
+function clickTool(h) {
+  if (tool === 'eyedrop') {
+    const c = CS.colorAt(allOps(), h.p, h.tri, depth, centerX()) || baseColor();
+    if (c !== BASE_HEX) addColor(c);
+    setTool('brush');
+    return;
+  }
+  const set = new Set(CS.floodFill(fd, h.tri, bucketDeg));
+  if (mirrorX) {
+    // odbicie: szukamy ściany przy lustrzanym punkcie
+    const m = [2 * centerX() - h.p[0], h.p[1], h.p[2]];
+    let best = -1, bd = Infinity;
+    fd.centers.forEach((c, f) => {
+      if (fd.normals[f][0] * -h.n[0] + fd.normals[f][1] * h.n[1] + fd.normals[f][2] * h.n[2] < 0.95) return;
+      const d = Math.hypot(c[0] - m[0], c[1] - m[1], c[2] - m[2]);
+      if (d < bd) { bd = d; best = f; }
+    });
+    if (best >= 0) CS.floodFill(fd, best, bucketDeg).forEach(f => set.add(f));
+    else showErr('eMirror');
+  }
+  actions.push([{ type: 'fill', color: activeColor, tris: [...set] }]);
+  redo = [];
+  rebuildPaint(); invalidateParts();
+}
+function endStroke() { stroke = null; }
+$('btn-paint-all').addEventListener('click', () => {
+  if (busy) return;
+  if (!model) return showErr('eImportFirst');
+  clearErr(); endStroke();
+  actions.push([{ type: 'all', color: activeColor }]);
+  redo = [];
+  rebuildPaint(); invalidateParts();
+});
+
+const pointers = new Set();
+let navigating = false;
+viewport.addEventListener('pointerdown', e => {
+  if (e.target !== canvas) return;
+  pointers.add(e.pointerId);
+  navigating = pointers.size > 1 || e.button !== 0 || e.altKey || spaceHeld || tool === 'orbit' || showingParts || !paintMesh;
+  controls.enabled = navigating;
+  if (pointers.size > 1) endStroke();
+  if (navigating || busy) return;
+  const h = hitTest(e);
+  if (!h) { controls.enabled = true; navigating = true; return; } // przeciąganie po tle obraca kamerę
+  if (tool === 'brush' || tool === 'eraser') {
+    stroke = { color: tool === 'eraser' ? null : activeColor, ops: [], last: null };
+    addDab(h);
+  } else clickTool(h);
+}, true);
+canvas.addEventListener('pointermove', e => {
+  if (navigating && pointers.size) { ring.visible = false; return; }
+  const h = hitTest(e);
+  updateRing(h);
+  if (stroke && h && !busy) addDab(h);
+});
+const release = e => {
+  pointers.delete(e.pointerId);
+  endStroke();
+  if (!pointers.size) { navigating = false; controls.enabled = true; }
+};
+window.addEventListener('pointerup', release);
+window.addEventListener('pointercancel', release);
+canvas.addEventListener('pointerleave', () => { ring.visible = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Silnik CSG ---------- */
+let engine = null, engineLoading = null, attempts = 0;
+function loadEngine() {
+  if (engine) return Promise.resolve(engine);
+  if (engineLoading) return engineLoading;
+  csgState = ['csgLoading']; renderCsg();
+  const url = MANIFOLD_URL + (attempts++ ? '?retry=' + attempts : '');
+  let timer;
+  engineLoading = Promise.race([
+    import(url).then(async mod => { const w = await mod.default(); w.setup(); return w; }),
+    new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout 30 s')), 30000); })
+  ]).then(w => {
+    engine = w; csgState = ['csgReady']; renderCsg();
+    return w;
+  }).catch(e => {
+    csgState = ['csgFail', CS.errText(e)]; renderCsg();
+    throw e;
+  }).finally(() => { clearTimeout(timer); engineLoading = null; });
+  return engineLoading;
+}
+
+/* ---------- Dzielenie i eksport ---------- */
+const renderCsg = () => { $('csg-status').textContent = t(...csgState); };
+const addReport = (level, key, ...p) => { report.push({ level, key, p }); renderReport(); };
+function renderReport() {
+  const box = $('report-box'), errors = report.filter(r => r.level === 'error').length, warns = report.filter(r => r.level === 'warn').length;
+  box.hidden = !report.length;
+  if (!report.length) box.open = false;
+  $('report-title').textContent = `${t('report')}  ✕ ${errors}  ⚠ ${warns}`;
+  $('report').textContent = '';
+  for (const r of report) {
+    const d = document.createElement('div');
+    d.className = r.level;
+    const p = r.p.map(x => Array.isArray(x) ? t(...x) : x);
+    d.textContent = { ok: '✓ ', warn: '⚠ ', error: '✕ ' }[r.level] + t(r.key, ...p);
+    $('report').appendChild(d);
+  }
+}
+const partName = p => p.base ? t('base') : p.color.toUpperCase();
+function download(data, filename, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function buildPartViews() {
+  disposeParts();
+  parts.forEach(p => {
+    const flat = new Float32Array(p.indices.length * 3);
+    p.indices.forEach((v, k) => flat.set([p.positions[v * 3], p.positions[v * 3 + 1], p.positions[v * 3 + 2]], k * 3));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(flat, 3));
+    g.computeVertexNormals();
+    partsGroup.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color || BASE_HEX, roughness: 0.75, wireframe })));
+  });
+}
+function renderList() {
+  const list = $('parts-list');
+  list.textContent = !parts.length && stale ? t('stale') : '';
+  parts.forEach((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'part-row';
+    const label = document.createElement('span');
+    const dotEl = document.createElement('i');
+    dotEl.className = 'dot'; dotEl.style.background = p.color || BASE_HEX;
+    label.append(dotEl, `${partName(p)}${p.bodies > 1 ? ', ' + t('bodies', p.bodies) : ''}${p.pegs ? ', ' + t('pegs', p.pegs) : ''} • ${p.stl.size.map(v => v.toFixed(1)).join('×')} mm`);
+    const box = document.createElement('div');
+    box.className = 'part-actions';
+    const solo = document.createElement('button');
+    solo.textContent = t('solo'); solo.addEventListener('click', () => showParts(i));
+    const dl = document.createElement('button');
+    dl.textContent = 'STL'; dl.className = 'primary';
+    dl.disabled = !p.stl.check.ok;
+    dl.addEventListener('click', () => download(p.stl.buffer, `colorsplit_${p.slug}.stl`, 'model/stl'));
+    box.append(solo, dl);
+    row.append(label, box);
+    list.appendChild(row);
+  });
+}
+
+async function split() {
+  if (busy) return;
+  clearErr();
+  if (!model) return showErr('eImportFirst');
+  if (!model.closed) return showErr('eOpenModel');
+  if (!allOps().some(o => o.color)) return showErr('eUnpainted');
+  busy = true; endStroke();
+  const btn = $('btn-split');
+  btn.disabled = true;
+  invalidateParts(); stale = false; renderList();
+  const tol = Number($('offset').value);
+  try {
+    const M = await loadEngine().catch(e => { throw Object.assign(new Error('eEngine'), { key: 'eEngine', p: [CS.errText(e)] }); });
+    const result = await CS.splitModel(M, model, fd, allOps(), {
+      depth, tol,
+      progress: async (key, ...p) => { btn.textContent = t(key, ...p); await new Promise(r => setTimeout(r, 20)); }
+    });
+    result.report.forEach(r => addReport(r.level, r.key, ...r.p));
+    if (tol === 0) addReport('warn', 'rTolZero');
+    parts = result.parts.map(p => {
+      const stl = CS.buildSTL(p.positions, p.indices, model.min[2]);
+      const name = p.base ? ['base'] : p.color.toUpperCase();
+      stl.check.errors.forEach(x => addReport('error', 'rBlocked', name, x));
+      stl.check.warnings.forEach(x => addReport('warn', 'rWarn', name, x));
+      if (stl.thickness < 0.8 || stl.size[2] < 0.4) addReport('warn', 'rThin', name, stl.thickness.toFixed(2));
+      return { ...p, stl };
+    });
+    buildPartViews(); renderList();
+    showParts();
+    if (result.report.some(r => r.level === 'error') || parts.some(p => !p.stl.check.ok))
+      showErr('eSplit');
+  } catch (e) {
+    addReport('error', 'rRaw', errMessage(e));
+    showErr('rRaw', () => errMessage(e));
+  } finally {
+    busy = false; btn.disabled = false; btn.textContent = t('split');
+  }
+}
+$('btn-split').addEventListener('click', split);
+$('btn-show-all').addEventListener('click', () => showParts());
+$('btn-paint-view').addEventListener('click', showPaintView);
+$('btn-download-all').addEventListener('click', () => {
+  if (!parts.length) return showErr('eNoParts');
+  const good = parts.filter(p => p.stl.check.ok);
+  if (good.length < parts.length) showErr('eSkipped', parts.length - good.length);
+  if (good.length) download(CS.makeZip(good.map(p => ({ name: `colorsplit_${p.slug}.stl`, data: p.stl.buffer }))), 'colorsplit_parts.zip', 'application/zip');
+});
+
+/* ---------- Pętla ---------- */
+function resize() {
+  const w = viewport.clientWidth || 1, h = viewport.clientHeight || 1;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+/* ---------- Język ---------- */
+function applyLang() {
+  document.documentElement.lang = lang;
+  for (const [sel, attr, key] of STATIC) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    if (attr === 'text') el.textContent = t(key);
+    else el.setAttribute(attr, t(key));
+  }
+  updateHud(); importLog(); renderCsg(); renderReport(); renderList(); drawErr();
+}
+const langSelect = $('lang');
+LANGS.forEach(([code, name]) => langSelect.add(new Option(name, code)));
+langSelect.value = lang;
+langSelect.addEventListener('change', () => {
+  lang = langSelect.value;
+  try { localStorage.setItem('colorsplit-lang', lang); } catch (_) { /* brak pamięci przeglądarki */ }
+  applyLang();
+});
+
+new ResizeObserver(resize).observe(viewport);
+resize();
+setTool('brush');
+applyLang();
+loadEngine().catch(() => { /* komunikat jest w panelu */ });
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
